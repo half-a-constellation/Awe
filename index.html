@@ -27,6 +27,7 @@ button { padding: 0; border: 0; background: none; color: inherit; font: inherit;
   --margin: clamp(20px, 2.8vw, 40px); /* margin() in the script is the same thing, change both */
   position: relative;
   height: 620vh;
+  touch-action: pinch-zoom;
   background: #e1001a;
   color: #fff;
   font-family: "Inter Tight", "Helvetica Neue", Helvetica, Arial, sans-serif;
@@ -131,7 +132,7 @@ button { padding: 0; border: 0; background: none; color: inherit; font: inherit;
 @media (prefers-reduced-motion: reduce) { .label { transition: none; } }
 </style>
 <noscript><style>
-.page, .stage { height: auto; }
+.page, .stage { height: auto; touch-action: auto; }
 .stage { position: static; }
 .mark, .grid, .toggle { display: none; }
 .side { position: static; width: auto; }
@@ -245,6 +246,8 @@ let then = 0;
 let interval = 1 / 120;
 let idle;
 let glide = null;
+let finger = null, dragging = false;
+let swipe = null, stop = 0, speed = 0;
 
 function measure() {
   W = stage.clientWidth;
@@ -389,8 +392,11 @@ function tick(now) {
     if (t === 1) glide = null;
   }
 
-  const target = goal();
+  if (swipe !== null && !dragging) land(dt);
+  if (swipe !== null) jump((swipe / LAST) * span);
+  const target = swipe ?? goal();
   if (calm.matches) at = Math.round(target);
+  else if (swipe !== null) at = target;
   else {
     at += (target - at) * (1 - Math.exp(-dt * 8));
     if (Math.abs(target - at) < 0.0005) at = target;
@@ -425,7 +431,7 @@ function tick(now) {
 
   drawGrid(quads);
 
-  if (writing || glide || grid !== +open || (!calm.matches && at !== target)) wake();
+  if (writing || glide || swipe !== null || grid !== +open || (!calm.matches && at !== target)) wake();
   else then = 0;
 }
 
@@ -439,7 +445,7 @@ function go(scene) {
 
 function settle() {
   clearTimeout(idle);
-  if (calm.matches || held) return;
+  if (swipe !== null || calm.matches || held) return;
   idle = setTimeout(() => {
     const t = (window.scrollY / span) * LAST, low = Math.floor(t), f = t - low;
     if (t <= 0 || t >= LAST || f < 0.003 || f > 0.997) return;
@@ -447,7 +453,51 @@ function settle() {
   }, 170);
 }
 
+function drag(e) {
+  if (!finger || !e.isPrimary) return;
+  const y = e.clientY, reach = H * 0.55;
+  if (!dragging) {
+    if (Math.abs(y - finger.y) < 6) return;
+    if (swipe === null) stop = Math.round(at);
+    dragging = true;
+    finger.from = at;
+    finger.start = finger.y = y;
+    finger.t = e.timeStamp;
+  }
+  const ms = Math.max(1, e.timeStamp - finger.t);
+  finger.v = mix(finger.v, ((finger.y - y) / reach / ms) * 1000, Math.min(1, ms / 30));
+  finger.y = y;
+  finger.t = e.timeStamp;
+  swipe = Math.min(LAST, stop + 1, Math.max(0, stop - 1, finger.from + (finger.start - y) / reach));
+  wake();
+}
+
+function lift(e) {
+  if (!finger || !e.isPrimary) return;
+  if (dragging) {
+    speed = e.timeStamp - finger.t > 80 ? 0 : finger.v;
+    const moved = swipe - finger.from + speed * 0.15;
+    if (Math.abs(moved) > 0.16) stop = Math.min(LAST, Math.max(0, stop + Math.sign(moved)));
+    dragging = false;
+    wake();
+  }
+  finger = null;
+}
+
+function land(dt) {
+  const w = 10, d = swipe - stop, top = w * Math.abs(d), v = Math.min(top, Math.max(-top, speed));
+  const e = Math.exp(-w * dt), q = (v + w * d) * dt;
+  swipe = stop + (d + q) * e;
+  speed = (v - w * q) * e;
+  if (calm.matches || Math.abs(swipe - stop) < 0.001) {
+    at = stop;
+    jump((stop / LAST) * span);
+    swipe = null;
+  }
+}
+
 function replay() {
+  swipe = null;
   glide = null;
   jump(0);
   at = 0;
@@ -469,6 +519,13 @@ listen(["wheel", "touchstart", "keydown"], (e) => {
   if (e.type === "touchstart") held = true;
 });
 listen(["touchend", "touchcancel"], () => { held = false; settle(); });
+listen(["pointerdown"], (e) => {
+  if (e.pointerType !== "touch" || !e.isPrimary) return;
+  clearTimeout(idle);
+  finger = { y: e.clientY, t: e.timeStamp, v: 0 };
+});
+listen(["pointermove"], drag);
+listen(["pointerup", "pointercancel"], lift);
 calm.addEventListener("change", wake);
 toggle.addEventListener("click", toggleGrid);
 document.querySelector(".name").addEventListener("click", replay);
