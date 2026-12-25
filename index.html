@@ -392,7 +392,7 @@ function tick(now) {
     if (t === 1) glide = null;
   }
 
-  if (swipe !== null && !dragging) land(dt);
+  if (swipe !== null && !dragging) land(interval);
   if (swipe !== null) jump((swipe / LAST) * span);
   const target = swipe ?? goal();
   if (calm.matches) at = Math.round(target);
