@@ -485,7 +485,7 @@ function lift(e) {
 }
 
 function land(dt) {
-  const w = 7, d = swipe - stop, top = w * Math.abs(d), v = Math.min(top, Math.max(-top, speed));
+  const w = 4, d = swipe - stop, top = w * Math.abs(d), v = Math.min(top, Math.max(-top, speed));
   const e = Math.exp(-w * dt), q = (v + w * d) * dt;
   swipe = stop + (d + q) * e;
   speed = (v - w * q) * e;
